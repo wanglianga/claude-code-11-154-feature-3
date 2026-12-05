@@ -621,3 +621,8 @@ export function composeModelMatrix(
 ): number[] {
   return Array.from(modelMatrix(translation, rotRad, scale));
 }
+
+// ---- 多光源着色页复用件：与本文件同一套边函数/包围框/深度裁决，不允许另立规则 ----
+export { edgeFn, edgeAcceptsZero, edgeInside, makeEdges, rowEdgeStart, pieceBBoxPixel, depthWins, sameDepth };
+export { ON_EDGE_EPS, AREA_EPS };
+export type { EdgeCtx, Buffers };

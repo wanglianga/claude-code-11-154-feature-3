@@ -5,6 +5,7 @@ import { PixelInspector } from './components/PixelInspector';
 import { StatsPanel } from './components/StatsPanel';
 import { BenchmarkPanel } from './components/BenchmarkPanel';
 import { StoragePanel } from './components/StoragePanel';
+import { LightingPage } from './components/lighting/LightingPage';
 import { renderFrame, inspectPixel, type RenderOutput } from './raster/rasterizer';
 import {
   buildDefaultScene,
@@ -18,8 +19,10 @@ import { isValidScene, listSavedScenes } from './raster/storage';
 import type { SavedScene, Scene, TraversalStrategy } from './raster/types';
 
 type Tab = 'edit' | 'inspect' | 'stats' | 'validate' | 'storage';
+type PageMode = 'raster' | 'lighting';
 
 export default function App(): React.ReactElement {
+  const [mode, setMode] = useState<PageMode>('raster');
   const [scene, setScene] = useState<Scene>(() => buildDefaultScene());
   const [strategy, setStrategy] = useState<TraversalStrategy>('direct-bbox');
   const [showDepth, setShowDepth] = useState(false);
@@ -123,25 +126,40 @@ export default function App(): React.ReactElement {
           <span className="subtitle">纯 CPU 管线 · 齐次裁剪 → 透视除法 → 边函数光栅 · Canvas ImageData · IndexedDB</span>
         </div>
         <div className="topbar-actions">
-          {(['direct-bbox', 'tiled-bin'] as TraversalStrategy[]).map((s) => (
-            <button key={s} className={strategy === s ? 'chip active' : 'chip'} onClick={() => changeStrategy(s)}>
-              {s === 'direct-bbox' ? '逐面直接扫框' : '固定屏块分箱'}
+          <div className="mode-switch" role="group" aria-label="实验页切换">
+            <button className={mode === 'raster' ? 'chip active' : 'chip'} onClick={() => setMode('raster')}>
+              基础软件光栅页
             </button>
-          ))}
-          <label className="check">
-            <input type="checkbox" checked={showDepth} onChange={(e) => setShowDepth(e.target.checked)} />
-            显示深度图
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={autoRender} onChange={(e) => setAutoRender(e.target.checked)} />
-            自动渲染
-          </label>
-          <button className="primary" onClick={() => doRender(scene, strategy)} disabled={!cameraValid}>
-            渲染一帧
-          </button>
+            <button className={mode === 'lighting' ? 'chip active' : 'chip'} onClick={() => setMode('lighting')}>
+              不透明多光源着色页
+            </button>
+          </div>
+          {mode === 'raster' && (
+            <>
+              {(['direct-bbox', 'tiled-bin'] as TraversalStrategy[]).map((s) => (
+                <button key={s} className={strategy === s ? 'chip active' : 'chip'} onClick={() => changeStrategy(s)}>
+                  {s === 'direct-bbox' ? '逐面直接扫框' : '固定屏块分箱'}
+                </button>
+              ))}
+              <label className="check">
+                <input type="checkbox" checked={showDepth} onChange={(e) => setShowDepth(e.target.checked)} />
+                显示深度图
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={autoRender} onChange={(e) => setAutoRender(e.target.checked)} />
+                自动渲染
+              </label>
+              <button className="primary" onClick={() => doRender(scene, strategy)} disabled={!cameraValid}>
+                渲染一帧
+              </button>
+            </>
+          )}
         </div>
       </header>
 
+      {mode === 'lighting' ? (
+        <LightingPage />
+      ) : (
       <div className="main">
         <div className="left-pane">
           <div className="preset-row">
@@ -232,6 +250,7 @@ export default function App(): React.ReactElement {
           </div>
         </aside>
       </div>
+      )}
 
       {toast && <div className={`toast ${toast.ok ? 'ok' : 'err'}`}>{toast.msg}</div>}
     </div>

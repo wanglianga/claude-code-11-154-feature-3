@@ -35,6 +35,17 @@ export function transformPoint(m: Mat4, p: Vec3): Vec4 {
   ];
 }
 
+/** 任意 4 元向量（含方向 w=0、齐次点 w=1）的矩阵变换 */
+export function transformVec4(m: Mat4, p: Vec4): Vec4 {
+  const [x, y, z, w] = p;
+  return [
+    m[0] * x + m[4] * y + m[8] * z + m[12] * w,
+    m[1] * x + m[5] * y + m[9] * z + m[13] * w,
+    m[2] * x + m[6] * y + m[10] * z + m[14] * w,
+    m[3] * x + m[7] * y + m[11] * z + m[15] * w,
+  ];
+}
+
 export function normalize(v: Vec3): Vec3 {
   const len = Math.hypot(v[0], v[1], v[2]) || 1;
   return [v[0] / len, v[1] / len, v[2] / len];
@@ -135,4 +146,180 @@ export function clamp(v: number, lo: number, hi: number): number {
 
 export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
+}
+
+/**
+ * 取模型矩阵的线性部分（左上 3×3，列主序展平为 9 元素）。
+ * 平移列不参与法线/方向变换。
+ */
+export function linearPart3(m: Mat4): Float32Array {
+  return new Float32Array([
+    m[0], m[1], m[2],
+    m[4], m[5], m[6],
+    m[8], m[9], m[10],
+  ]);
+}
+
+/** 3×3 行列式（输入为列主序 9 元素） */
+export function det3(a: Float32Array | number[]): number {
+  // 列主序：元素 a[col*3+row]
+  return (
+    a[0] * (a[4] * a[8] - a[5] * a[7]) -
+    a[3] * (a[1] * a[8] - a[2] * a[7]) +
+    a[6] * (a[1] * a[5] - a[2] * a[4])
+  );
+}
+
+/**
+ * 法线矩阵 = 线性部分的逆转置（inverse-transpose），返回列主序 9 元素。
+ * 对 3×3 矩阵 A 有 (A^-1)^T = 余子式矩阵 C / det(A)，可直接由余子式得到，
+ * 避免“先求逆再转置”的两次转置。线性部分不可逆（det≈0）时抛错——
+ * 本页要求物体矩阵的线性部分必须可逆，绝不允许把位置矩阵直接拿来变法线。
+ */
+export function normalMatrix3(m: Mat4): Float32Array {
+  const a = linearPart3(m);
+  const d = det3(a);
+  if (!Number.isFinite(d) || Math.abs(d) < 1e-12) {
+    throw new Error(`模型矩阵线性部分不可逆（det=${d}），无法构造逆转置法线矩阵`);
+  }
+  // 余子式 C_ij（行 i 列 j），结果按列主序写入 out[col*3+row]
+  const minor = (r0: number, r1: number, c0: number, c1: number): number =>
+    a[c0 * 3 + r0] * a[c1 * 3 + r1] - a[c1 * 3 + r0] * a[c0 * 3 + r1];
+  const c = [
+    minor(1, 2, 1, 2), -minor(1, 2, 0, 2), minor(1, 2, 0, 1),
+    -minor(0, 2, 1, 2), minor(0, 2, 0, 2), -minor(0, 2, 0, 1),
+    minor(0, 1, 1, 2), -minor(0, 1, 0, 2), minor(0, 1, 0, 1),
+  ];
+  const out = new Float32Array(9);
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      out[col * 3 + row] = c[row * 3 + col] / d;
+    }
+  }
+  return out;
+}
+
+/** 用 4×4 矩阵的线性部分变换方向向量（不加平移，不均质除法） */
+export function transformDirection(m: Mat4, v: Vec3): Vec3 {
+  const [x, y, z] = v;
+  return [
+    m[0] * x + m[4] * y + m[8] * z,
+    m[1] * x + m[5] * y + m[9] * z,
+    m[2] * x + m[6] * y + m[10] * z,
+  ];
+}
+
+/** 用逆转置法线矩阵变换对象空间法线（结果未归一化，归一化留给插值之后） */
+export function transformNormal3(nm: Float32Array, v: Vec3): Vec3 {
+  const [x, y, z] = v;
+  return [
+    nm[0] * x + nm[3] * y + nm[6] * z,
+    nm[1] * x + nm[4] * y + nm[7] * z,
+    nm[2] * x + nm[5] * y + nm[8] * z,
+  ];
+}
+
+/** 完整 4×4 仿射矩阵求逆（列主序）；不可逆时抛错 */
+export function invertMat4(m: Mat4): Mat4 {
+  const out = new Float32Array(16);
+  const a: number[] = Array.from(m);
+  // 标准行主矩阵 h[row][col]，右侧增广单位阵，做高斯-约旦消元
+  const h: number[][] = Array.from({ length: 4 }, (_, row) => [
+    a[row], a[4 + row], a[8 + row], a[12 + row],
+    row === 0 ? 1 : 0, row === 1 ? 1 : 0, row === 2 ? 1 : 0, row === 3 ? 1 : 0,
+  ]);
+  for (let i = 0; i < 4; i++) {
+    let piv = i;
+    for (let r = i + 1; r < 4; r++) if (Math.abs(h[r][i]) > Math.abs(h[piv][i])) piv = r;
+    if (Math.abs(h[piv][i]) < 1e-12) throw new Error('矩阵不可逆');
+    [h[i], h[piv]] = [h[piv], h[i]];
+    const pivVal = h[i][i];
+    for (let c = 0; c < 8; c++) h[i][c] /= pivVal;
+    for (let r = 0; r < 4; r++) {
+      if (r === i) continue;
+      const f = h[r][i];
+      for (let c = 0; c < 8; c++) h[r][c] -= f * h[i][c];
+    }
+  }
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) out[col * 4 + row] = h[row][4 + col];
+  }
+  return out;
+}
+
+export interface ScreenProjection {
+  /** 左下原点屏幕坐标（浮点，像素边界系） */
+  sx: number;
+  sy: number;
+  /** NDC 深度 z/w ∈ [-1,1] */
+  ndcZ: number;
+  w: number;
+  /** 点在相机后方（w<=0），不能上屏 */
+  behind: boolean;
+  /** 落在 [-1,1] NDC 方窗内 */
+  inside: boolean;
+}
+
+/** 世界点 → 屏幕（与光栅器同一 view/proj 约定），供灯位标记与拖拽反投影 */
+export function projectWorld(
+  p: Vec3,
+  view: Mat4,
+  proj: Mat4,
+  size: number,
+): ScreenProjection {
+  const vp = multiply(proj, view);
+  const c = transformPoint(vp, p);
+  const w = c[3];
+  if (w <= 1e-9) {
+    return { sx: NaN, sy: NaN, ndcZ: NaN, w, behind: true, inside: false };
+  }
+  const ndcX = c[0] / w;
+  const ndcY = c[1] / w;
+  const ndcZ = c[2] / w;
+  return {
+    sx: (ndcX + 1) * 0.5 * size,
+    sy: (ndcY + 1) * 0.5 * size,
+    ndcZ,
+    w,
+    behind: false,
+    inside: ndcX >= -1 && ndcX <= 1 && ndcY >= -1 && ndcY <= 1 && ndcZ >= -1 && ndcZ <= 1,
+  };
+}
+
+/**
+ * 屏幕像素（左下原点）+ 目标世界深度反投影为世界点。
+ * 取该像素射线与世界平面 z=const（或给定锚点所在的相机空间深度平面）的交点，
+ * 用于在画面上拖拽灯/物体时保持其原有深度。
+ */
+export function unprojectScreen(
+  px: number,
+  py: number,
+  size: number,
+  anchorWorld: Vec3,
+  view: Mat4,
+  proj: Mat4,
+): Vec3 {
+  const invView = invertMat4(view);
+  // 锚点在相机空间的深度（相机看向 -Z，取其相机空间 z）
+  const anchorCam = transformPoint(view, anchorWorld);
+  const camZ = anchorCam[2];
+  // 像素中心 → NDC
+  const ndcX = ((px + 0.5) / size) * 2 - 1;
+  const ndcY = ((py + 0.5) / size) * 2 - 1;
+  // 反投影到相机空间 z=camZ 平面：先求 NDC=±1 处相机空间坐标再线性推到 camZ
+  const invProj = invertMat4(proj);
+  const near = (z: number): Vec3 => {
+    const c = transformVec4(invProj, [ndcX, ndcY, z, 1]);
+    return [c[0] / c[3], c[1] / c[3], c[2] / c[3]];
+  };
+  const pA = near(-1);
+  const pB = near(1);
+  const t = (camZ - pA[2]) / (pB[2] - pA[2]);
+  const cam: Vec3 = [
+    pA[0] + (pB[0] - pA[0]) * t,
+    pA[1] + (pB[1] - pA[1]) * t,
+    camZ,
+  ];
+  const w4 = transformVec4(invView, [cam[0], cam[1], cam[2], 1]);
+  return [w4[0] / w4[3], w4[1] / w4[3], w4[2] / w4[3]];
 }

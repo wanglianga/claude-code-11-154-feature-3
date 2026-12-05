@@ -57,7 +57,7 @@ export async function deleteSavedScene(id: string): Promise<void> {
   await tx('readwrite', (s) => s.delete(id));
 }
 
-/** 场景结构自检（恢复时用） */
+/** 场景结构自检（恢复时用）；lights/ambient 为光照页可选字段，存在时校验形状 */
 export function isValidScene(x: unknown): x is Scene {
   const s = x as Scene;
   return (
@@ -72,6 +72,16 @@ export function isValidScene(x: unknown): x is Scene {
         m.indices.length % 3 === 0 &&
         Array.isArray(m.modelMatrix) &&
         m.modelMatrix.length === 16,
-    )
+    ) &&
+    (s.lights === undefined ||
+      s.lights.every(
+        (l) =>
+          !!l &&
+          Array.isArray(l.pos) &&
+          l.pos.length === 3 &&
+          !!l.intensity &&
+          [l.intensity.r, l.intensity.g, l.intensity.b].every((v) => typeof v === 'number' && v >= 0) &&
+          typeof l.hidden === 'boolean',
+      ))
   );
 }

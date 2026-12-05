@@ -20,9 +20,12 @@ export function srgbToLinear(c: number): number {
 }
 
 export function frameToImageData(frame: FrameResult): ImageData {
-  const { width: w, height: h } = frame;
+  return linearBufferToImageData(frame.width, frame.height, frame.colorBuffer);
+}
+
+/** 任意线性 RGB 浮点缓冲（3 通道/像素，左下原点）→ ImageData（sRGB 编码、左上原点） */
+export function linearBufferToImageData(w: number, h: number, src: Float32Array): ImageData {
   const img = new ImageData(w, h);
-  const src = frame.colorBuffer;
   const dst = img.data;
   for (let i = 0; i < w * h; i++) {
     // ImageData 按行自上而下存储；本管线以左下为原点，需要垂直翻转
@@ -75,6 +78,14 @@ function imageDataToPngBlob(img: ImageData): Promise<Blob> {
 export async function exportColorPng(frame: FrameResult): Promise<void> {
   const blob = await imageDataToPngBlob(frameToImageData(frame));
   downloadBlob(blob, `raster-color-frame${frame.frameId}.png`);
+}
+
+/** 多光源着色帧导出：PNG 由实际线性颜色帧产生（经显示层 sRGB 编码，帧本身仍是线性） */
+export async function exportLightingPng(
+  frame: { frameId: number; width: number; height: number; colorBuffer: Float32Array },
+): Promise<void> {
+  const blob = await imageDataToPngBlob(linearBufferToImageData(frame.width, frame.height, frame.colorBuffer));
+  downloadBlob(blob, `lighting-color-frame${frame.frameId}.png`);
 }
 
 export async function exportDepthPng(frame: FrameResult): Promise<void> {
